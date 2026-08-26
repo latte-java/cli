@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "organizationId": "448fb982-0758-4d75-93fa-abf3a8fccc44",
+  "missionTypes": [
+    "java",
+    "cli"
+  ]
+}
