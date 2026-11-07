@@ -201,6 +201,70 @@ class FilePluginTest {
   }
 
   @Test
+  void executeEnv() throws Exception {
+    PrintStream originalOut = System.out
+    ByteArrayOutputStream captured = new ByteArrayOutputStream()
+    System.setOut(new PrintStream(captured))
+    try {
+      String extension = "txt"
+      plugin.execute(cmd: ["sh", "-c", 'echo "$FILE $OTHER"']) {
+        env(name: "FILE", value: "bar.${extension}")
+        env(name: "OTHER", value: "baz")
+      }
+    } finally {
+      System.setOut(originalOut)
+    }
+
+    assertEquals(captured.toString().trim(), "bar.txt baz")
+  }
+
+  @Test
+  void executeEnvKeepsInheritedEnvironment() throws Exception {
+    PrintStream originalOut = System.out
+    ByteArrayOutputStream captured = new ByteArrayOutputStream()
+    System.setOut(new PrintStream(captured))
+    try {
+      plugin.execute(cmd: ["sh", "-c", 'echo "$PATH"']) {
+        env(name: "FILE", value: "bar.txt")
+      }
+    } finally {
+      System.setOut(originalOut)
+    }
+
+    assertEquals(captured.toString().trim(), System.getenv("PATH"))
+  }
+
+  @Test
+  void executeEnvOverridesInheritedEnvironment() throws Exception {
+    PrintStream originalOut = System.out
+    ByteArrayOutputStream captured = new ByteArrayOutputStream()
+    System.setOut(new PrintStream(captured))
+    try {
+      plugin.execute(cmd: ["/bin/sh", "-c", 'echo "$PATH"']) {
+        env(name: "PATH", value: "/custom/path")
+      }
+    } finally {
+      System.setOut(originalOut)
+    }
+
+    assertEquals(captured.toString().trim(), "/custom/path")
+  }
+
+  @Test(expectedExceptions = RuntimeFailureException.class)
+  void executeEnvFailsBuildOnMissingValue() throws Exception {
+    plugin.execute(cmd: "echo hello") {
+      env(name: "FILE")
+    }
+  }
+
+  @Test(expectedExceptions = RuntimeFailureException.class)
+  void executeEnvFailsBuildOnUnknownAttribute() throws Exception {
+    plugin.execute(cmd: "echo hello") {
+      env(name: "FILE", value: "bar.txt", other: "baz")
+    }
+  }
+
+  @Test
   void jarWithPaths() throws Exception {
     FileTools.prune(projectDir.resolve("build/test/jar"))
     plugin.jar(file: Paths.get("build/test/jar/test.jar")) {

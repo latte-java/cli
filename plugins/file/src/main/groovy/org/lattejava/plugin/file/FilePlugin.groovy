@@ -144,11 +144,21 @@ class FilePlugin extends BaseGroovyPlugin {
    *   file.execute(cmd: ["some-command", "--option", "--option2=value", "foo", "bar"])
    *   file.execute(cmd: ["some-command", "--option", "--option2=value", "foo", "bar"], ignoreFailures: true)
    * </pre>
+   * <p>
+   * Optionally, you can pass a closure to set environment variables for the sub-process. The sub-process inherits the
+   * environment of the build, and these variables are added to it or replace the inherited value. This uses the
+   * {@link ExecuteDelegate} class to handle Closure methods.
+   * <pre>
+   *   file.execute(cmd: "foo.sh") {
+   *     env(name: "FILE", value: "bar.txt")
+   *   }
+   * </pre>
    *
    * @param attributes The named attributes passed to the method (cmd is required).
+   * @param closure The optional closure that is invoked.
    * @return The return code of the sub-process.
    */
-  int execute(Map<String, Object> attributes) {
+  int execute(Map<String, Object> attributes = null, @DelegatesTo(ExecuteDelegate.class) Closure closure = null) {
     if (!GroovyTools.attributesValid(attributes, ["cmd", "ignoreFailures"], ["cmd"], ["ignoreFailures": Boolean.class])) {
       fail("You must supply the [cmd] attributes like this:\n\n" +
           "  file.execute(cmd: \"bash foo bar\")")
@@ -171,6 +181,14 @@ class FilePlugin extends BaseGroovyPlugin {
     boolean ignoreFailures = attributes.containsKey("ignoreFailures") && attributes.get("ignoreFailures") == true
     ProcessBuilder builder = new ProcessBuilder(args)
     builder.directory(project.directory.toAbsolutePath().toFile())
+
+    if (closure != null) {
+      ExecuteDelegate delegate = new ExecuteDelegate()
+      closure.delegate = delegate
+      closure.resolveStrategy = Closure.DELEGATE_FIRST
+      closure()
+      builder.environment().putAll(delegate.environment)
+    }
 
     try {
       output.infoln("Executing [%s]", args.join(" "))
