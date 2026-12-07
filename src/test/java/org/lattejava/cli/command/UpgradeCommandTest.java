@@ -5,6 +5,7 @@
 package org.lattejava.cli.command;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -805,6 +806,19 @@ public class UpgradeCommandTest extends BaseUnitTest {
   }
 
   // ---- upgradeRuntime tests ----
+
+  @Test
+  public void parseReleaseTag() {
+    // Use case: the latest-release page redirects to the tag page, and the tag is the last path segment
+    assertEquals(UpgradeCommand.parseReleaseTag(URI.create("https://github.com/latte-java/cli/releases/tag/0.6.0")), "0.6.0");
+    assertEquals(UpgradeCommand.parseReleaseTag(URI.create("https://github.com/latte-java/cli/releases/tag/1.0.0-RC.1")), "1.0.0-RC.1");
+
+    // Use case: a repository with no release redirects to the releases list, which names no tag
+    assertNull(UpgradeCommand.parseReleaseTag(URI.create("https://github.com/latte-java/cli/releases")));
+    assertNull(UpgradeCommand.parseReleaseTag(URI.create("https://github.com/latte-java/cli/releases/latest")));
+    assertNull(UpgradeCommand.parseReleaseTag(URI.create("https://github.com/latte-java/cli/releases/tag/")));
+    assertNull(UpgradeCommand.parseReleaseTag(URI.create("https://github.com/latte-java/cli/releases/tag/0.6.0/extra")));
+  }
 
   @Test
   public void upgradeRuntimeNoLatteHome() {
