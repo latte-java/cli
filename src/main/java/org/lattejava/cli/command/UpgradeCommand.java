@@ -16,9 +16,6 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.List;
 
-import org.json.simple.JSONArray;
-import org.json.simple.JSONObject;
-import org.json.simple.parser.JSONParser;
 import org.lattejava.cli.domain.Project;
 import org.lattejava.cli.parser.groovy.GroovySourceTools;
 import org.lattejava.cli.parser.groovy.ProjectFileTools;
@@ -38,10 +35,34 @@ import org.lattejava.version.Version;
  * @author Brian Pontarelli
  */
 public class UpgradeCommand implements Command {
+  private static final String RELEASES_URL = "https://github.com/latte-java/cli/releases";
+  private static final String RELEASE_TAG_PATH = "/releases/tag/";
   private static final HttpClient httpClient = HttpClient.newBuilder()
                                                          .connectTimeout(Duration.ofSeconds(10))
                                                          .followRedirects(HttpClient.Redirect.NORMAL)
                                                          .build();
+
+  /**
+   * Reads the release tag from the URI that the latest-release page redirects to, such as
+   * {@code https://github.com/latte-java/cli/releases/tag/0.6.0}.
+   *
+   * @param uri The URI the request ended at.
+   * @return The tag, or null if the URI is not a release tag page.
+   */
+  static String parseReleaseTag(URI uri) {
+    String path = uri.getPath();
+    if (path == null) {
+      return null;
+    }
+
+    int index = path.indexOf(RELEASE_TAG_PATH);
+    if (index == -1) {
+      return null;
+    }
+
+    String tag = path.substring(index + RELEASE_TAG_PATH.length());
+    return tag.isEmpty() || tag.contains("/") ? null : tag;
+  }
 
   /**
    * Parses a version string, returning null when it cannot be parsed. Versions come from a hand-edited project.latte
@@ -289,24 +310,23 @@ public class UpgradeCommand implements Command {
 
     String currentVersion = Main.class.getPackage().getImplementationVersion();
 
-    // Query GitHub Releases API for the latest release
+    // The releases page redirects to the latest tag, so the tag is read from where the request ends up. The GitHub API
+    // also has it, but it allows an unauthenticated caller only 60 requests an hour per IP address and answers 403 after
+    // that, which fails upgrades from CI runners and other shared addresses.
     HttpRequest request = HttpRequest.newBuilder()
-                                     .uri(URI.create("https://api.github.com/repos/latte-java/cli/releases/latest"))
-                                     .header("Accept", "application/vnd.github+json")
-                                     .GET()
+                                     .uri(URI.create(RELEASES_URL + "/latest"))
+                                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
                                      .build();
 
     try {
-      HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
+      HttpResponse<Void> response = httpClient.send(request, BodyHandlers.discarding());
       if (response.statusCode() != 200) {
-        throw new RuntimeFailureException("Failed to query GitHub Releases API. Status code [" + response.statusCode() + "].");
+        throw new RuntimeFailureException("Failed to query the latest Latte release. Status code [" + response.statusCode() + "].");
       }
 
-      JSONParser parser = new JSONParser();
-      JSONObject release = (JSONObject) parser.parse(response.body());
-      String latestVersion = (String) release.get("tag_name");
+      String latestVersion = parseReleaseTag(response.uri());
       if (latestVersion == null) {
-        throw new RuntimeFailureException("GitHub release is missing the 'tag_name' field.");
+        throw new RuntimeFailureException("Unable to determine the latest Latte release from [" + response.uri() + "].");
       }
 
       if (latestVersion.equals(currentVersion)) {
@@ -314,23 +334,7 @@ public class UpgradeCommand implements Command {
         return;
       }
 
-      // Find the .tar.gz asset
-      JSONArray assets = (JSONArray) release.get("assets");
-      String downloadUrl = null;
-      if (assets != null) {
-        for (Object obj : assets) {
-          JSONObject asset = (JSONObject) obj;
-          String name = (String) asset.get("name");
-          if (name != null && name.endsWith(".tar.gz")) {
-            downloadUrl = (String) asset.get("browser_download_url");
-            break;
-          }
-        }
-      }
-
-      if (downloadUrl == null) {
-        throw new RuntimeFailureException("No .tar.gz asset found in the latest GitHub release.");
-      }
+      String downloadUrl = RELEASES_URL + "/download/" + latestVersion + "/latte-" + latestVersion + ".tar.gz";
 
       output.infoln("Upgrading Latte runtime from [" + currentVersion + "] to [" + latestVersion + "]...");
 
