@@ -40,6 +40,38 @@ To build a plugin: `cd plugins/<name> && latte int`
 - Test reports: `build/test-reports/`
 - Integration test data: `test-project/` contains a sample `project.latte` file used by `DefaultRunnerTest`
 
+### Test prerequisites
+
+`latte test` (and so `latte release`) needs three things set up on the machine first. Without them the tests below fail with setup errors, not code errors.
+
+1. Two properties in `~/.config/latte/config.properties`. `GroovyProjectFileParserTest` reads them from its test `.latte` files and asserts these literal values, so don't use real credentials:
+
+   ```properties
+   latteTestRepositoryUsername=username
+   latteTestRepositoryPassword=password
+   ```
+
+2. FusionAuth on port 9011, for `LoginCommandTest`. It uses the kickstart in `src/test/fusionauth`, which creates the CLI's OAuth client and the test user:
+
+   ```bash
+   cd src/test/fusionauth && docker compose up -d
+   ```
+
+   Wait until `docker ps` shows it as `healthy`. Any other FusionAuth already bound to 9011 (from another project) passes the test's startup check but has no CLI client, and the test fails with "Could not find the login form in the FusionAuth page." Stop the other instance first.
+
+3. MinIO on port 9000 with a `latte-test` bucket, for `S3ProcessTest`. The official `minio/minio` image is no longer published, so use Chainguard's build. It runs as a non-root user and has no `mc`, so the data directory is under `/tmp` and the bucket is created with curl's S3 signing:
+
+   ```bash
+   docker run -d --name latte-minio -p 9000:9000 -p 9001:9001 \
+     -e MINIO_ROOT_USER=latte-test -e MINIO_ROOT_PASSWORD=latte-test-secret \
+     cgr.dev/chainguard/minio:latest server /tmp/data --console-address ":9001"
+   curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user latte-test:latte-test-secret -X PUT http://localhost:9000/latte-test
+   ```
+
+   The bucket lives in the container, so recreate it if the container is removed.
+
+Tests also start their own HTTP servers on ports 7042, 7043, 8765, 8766 and 8910–8942, so those must be free.
+
 ## Architecture
 
 ### Entry Point

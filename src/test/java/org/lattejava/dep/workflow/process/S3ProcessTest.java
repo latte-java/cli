@@ -32,18 +32,19 @@ import static org.testng.Assert.assertTrue;
 /**
  * Tests the S3Process against a local MinIO Docker container.
  * <p>
- * Before running these tests, start MinIO:
+ * Before running these tests, start MinIO. The official {@code minio/minio} image is no longer published, so this uses
+ * Chainguard's build, which runs as a non-root user (hence the data directory under {@code /tmp}):
  * <pre>
  *   docker run -d --name latte-minio \
  *     -p 9000:9000 -p 9001:9001 \
  *     -e MINIO_ROOT_USER=latte-test \
  *     -e MINIO_ROOT_PASSWORD=latte-test-secret \
- *     minio/minio server /data --console-address ":9001"
+ *     cgr.dev/chainguard/minio:latest server /tmp/data --console-address ":9001"
  * </pre>
- * Then create the test bucket:
+ * Then create the test bucket. The image has no {@code mc}, so this uses curl's S3 request signing:
  * <pre>
- *   docker exec latte-minio mc alias set local http://localhost:9000 latte-test latte-test-secret
- *   docker exec latte-minio mc mb local/latte-test
+ *   curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user latte-test:latte-test-secret \
+ *     -X PUT http://localhost:9000/latte-test
  * </pre>
  *
  * @author Brian Pontarelli
@@ -87,12 +88,14 @@ public class S3ProcessTest {
               -p 9000:9000 -p 9001:9001 \\
               -e MINIO_ROOT_USER=latte-test \\
               -e MINIO_ROOT_PASSWORD=latte-test-secret \\
-              minio/minio server /data --console-address ":9001"
-          
+              cgr.dev/chainguard/minio:latest server /tmp/data --console-address ":9001"
+
           Then create the test bucket:
-          
-            docker exec latte-minio mc alias set local http://localhost:9000 latte-test latte-test-secret
-            docker exec latte-minio mc mb local/latte-test
+
+            curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user latte-test:latte-test-secret \\
+              -X PUT http://localhost:9000/latte-test
+
+          See "Test prerequisites" in CLAUDE.md for the rest of the test setup.
           """, e);
     }
 
