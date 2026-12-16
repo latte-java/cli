@@ -4,7 +4,9 @@
  */
 package org.lattejava.cli.command;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -12,7 +14,6 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.List;
 
@@ -41,6 +42,33 @@ public class UpgradeCommand implements Command {
                                                          .connectTimeout(Duration.ofSeconds(10))
                                                          .followRedirects(HttpClient.Redirect.NORMAL)
                                                          .build();
+
+  /**
+   * Copies a download to a file, printing each tenth of the size as it arrives so that a slow download doesn't look
+   * like a hang. Nothing is printed when the size is unknown.
+   *
+   * @param in     The download.
+   * @param out    The file.
+   * @param size   The size of the download from its Content-Length header, or -1 if it is unknown.
+   * @param output The output for the progress.
+   * @throws IOException If the download or the write fails.
+   */
+  static void copyWithProgress(InputStream in, OutputStream out, long size, Output output) throws IOException {
+    byte[] buffer = new byte[64 * 1024];
+    long copied = 0;
+    int printed = 0;
+    int read;
+    while ((read = in.read(buffer)) != -1) {
+      out.write(buffer, 0, read);
+      copied += read;
+      if (size > 0) {
+        int tenths = (int) Math.min(10, copied * 10 / size);
+        for (; printed < tenths; printed++) {
+          output.info(" " + (printed + 1) * 10 + "%");
+        }
+      }
+    }
+  }
 
   /**
    * Reads the release tag from the URI that the latest-release page redirects to, such as
@@ -309,6 +337,7 @@ public class UpgradeCommand implements Command {
     }
 
     String currentVersion = Main.class.getPackage().getImplementationVersion();
+    output.infoln("Checking for the latest Latte release...");
 
     // The releases page redirects to the latest tag, so the tag is read from where the request ends up. The GitHub API
     // also has it, but it allows an unauthenticated caller only 60 requests an hour per IP address and answers 403 after
@@ -353,7 +382,13 @@ public class UpgradeCommand implements Command {
       Path tempDir = Files.createTempDirectory("latte-upgrade-");
 
       try {
-        Files.copy(downloadResponse.body(), tempTarball, StandardCopyOption.REPLACE_EXISTING);
+        long size = downloadResponse.headers().firstValueAsLong("Content-Length").orElse(-1);
+        String sizeText = size > 0 ? String.format(" (%.1f MB)", size / 1_000_000.0) : "";
+        output.info("Downloading [" + downloadUrl + "]" + sizeText);
+        try (InputStream in = downloadResponse.body(); OutputStream out = Files.newOutputStream(tempTarball)) {
+          copyWithProgress(in, out, size, output);
+        }
+        output.infoln("");
 
         // Extract the tarball
         TarTools.untar(tempTarball, tempDir, false, false);

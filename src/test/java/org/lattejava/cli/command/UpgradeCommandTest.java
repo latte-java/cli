@@ -4,6 +4,8 @@
  */
 package org.lattejava.cli.command;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -63,6 +65,9 @@ public class UpgradeCommandTest extends BaseUnitTest {
       java = loadPlugin(id: "org.lattejava.plugin:java:0.1.0")
       release = loadPlugin(id: "org.lattejava.plugin:release-git:0.1.0")
       """;
+
+  private static final List<String> EVERY_TENTH = List.of(" 10%", " 20%", " 30%", " 40%", " 50%", " 60%", " 70%",
+      " 80%", " 90%", " 100%");
 
   private static final String NOT_FOUND_PROJECT = """
       project(group: "org.example", name: "test", version: "0.1.0", licenses: ["MIT"]) {
@@ -806,6 +811,45 @@ public class UpgradeCommandTest extends BaseUnitTest {
   }
 
   // ---- upgradeRuntime tests ----
+
+  @Test
+  public void copyWithProgressPrintsEachTenth() throws IOException {
+    // Use case: a download of known size is copied whole and prints each tenth of its progress once, ending at 100%
+    byte[] download = new byte[1_000_000];
+    ByteArrayOutputStream file = new ByteArrayOutputStream();
+    CapturingOutput captured = new CapturingOutput();
+
+    UpgradeCommand.copyWithProgress(new ByteArrayInputStream(download), file, download.length, captured);
+
+    assertEquals(file.size(), download.length);
+    assertEquals(captured.infos, EVERY_TENTH);
+  }
+
+  @Test
+  public void copyWithProgressSmallDownloadPrintsEachTenth() throws IOException {
+    // Use case: a download that arrives in one read still prints every tenth
+    byte[] download = new byte[100];
+    ByteArrayOutputStream file = new ByteArrayOutputStream();
+    CapturingOutput captured = new CapturingOutput();
+
+    UpgradeCommand.copyWithProgress(new ByteArrayInputStream(download), file, download.length, captured);
+
+    assertEquals(file.size(), download.length);
+    assertEquals(captured.infos, EVERY_TENTH);
+  }
+
+  @Test
+  public void copyWithProgressUnknownSizePrintsNothing() throws IOException {
+    // Use case: a download without a known size is copied whole and prints no progress
+    byte[] download = new byte[1_000_000];
+    ByteArrayOutputStream file = new ByteArrayOutputStream();
+    CapturingOutput captured = new CapturingOutput();
+
+    UpgradeCommand.copyWithProgress(new ByteArrayInputStream(download), file, -1, captured);
+
+    assertEquals(file.size(), download.length);
+    assertEquals(captured.infos, List.of());
+  }
 
   @Test
   public void parseReleaseTag() {
