@@ -7,6 +7,7 @@ package org.lattejava.plugin.dep.idea
 import groovy.xml.XmlParser
 import org.lattejava.cli.domain.Project
 import org.lattejava.cli.runtime.RuntimeConfiguration
+import org.lattejava.cli.runtime.RuntimeFailureException
 import org.lattejava.dep.domain.Artifact
 import org.lattejava.dep.domain.Dependencies
 import org.lattejava.dep.domain.DependencyGroup
@@ -29,6 +30,8 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 import static org.testng.Assert.assertEquals
+import static org.testng.Assert.assertFalse
+import static org.testng.Assert.assertTrue
 
 /**
  * Tests the IDEA plugin.
@@ -137,6 +140,101 @@ class IDEAPluginTest {
     String actual = new String(Files.readAllBytes(imlFile))
     String expected = new String(Files.readAllBytes(projectDir.resolve("src/test/resources/expected.iml")))
     assertEquals(actual, expected)
+  }
+
+  @Test
+  void imlMissing() throws Exception {
+    // Use case: a missing module file is created with the standard source roots that exist, then gets the dependencies
+    Files.createDirectories(projectDir.resolve("build/test/src/main/java"))
+    Files.createDirectories(projectDir.resolve("build/test/src/main/resources"))
+    Files.createDirectories(projectDir.resolve("build/test/src/test/java"))
+    Files.createDirectories(projectDir.resolve("build/test/src/test/resources"))
+
+    plugin.iml()
+
+    String actual = new String(Files.readAllBytes(projectDir.resolve("build/test/idea-test.iml")))
+    String expected = new String(Files.readAllBytes(projectDir.resolve("src/test/resources/expected-created.iml")))
+    assertEquals(actual, expected)
+  }
+
+  @Test
+  void imlMissing_noDependencies() throws Exception {
+    // Use case: a missing module file in a project without dependencies is created with the source roots that exist
+    project.dependencies = null
+    project.artifactGraph = null
+    Files.createDirectories(projectDir.resolve("build/test/src/main/groovy"))
+    Files.createDirectories(projectDir.resolve("build/test/src/main/resources"))
+    Files.createDirectories(projectDir.resolve("build/test/src/test/groovy"))
+
+    plugin.iml()
+
+    String actual = new String(Files.readAllBytes(projectDir.resolve("build/test/idea-test.iml")))
+    String expected = new String(
+        Files.readAllBytes(projectDir.resolve("src/test/resources/expected-created-no-dependencies.iml")))
+    assertEquals(actual, expected)
+  }
+
+  @Test
+  void imlMissing_writesModulesFile() throws Exception {
+    // Use case: a project with no IntelliJ IDEA project files gets a .idea/modules.xml listing the created module
+    project.dependencies = null
+    project.artifactGraph = null
+
+    plugin.iml()
+
+    String actual = new String(Files.readAllBytes(projectDir.resolve("build/test/.idea/modules.xml")))
+    String expected = new String(Files.readAllBytes(projectDir.resolve("src/test/resources/expected-modules.xml")))
+    assertEquals(actual, expected)
+  }
+
+  @Test
+  void imlMissing_existingIdeaDirectory() throws Exception {
+    // Use case: a project with a .idea directory gets the module file but its .idea directory is left alone
+    project.dependencies = null
+    project.artifactGraph = null
+    Files.createDirectories(projectDir.resolve("build/test/.idea"))
+
+    plugin.iml()
+
+    assertTrue(Files.isRegularFile(projectDir.resolve("build/test/idea-test.iml")))
+    assertFalse(Files.exists(projectDir.resolve("build/test/.idea/modules.xml")))
+  }
+
+  @Test
+  void imlMissing_existingIprFile() throws Exception {
+    // Use case: a project with a .ipr file gets the module file but no .idea directory
+    project.dependencies = null
+    project.artifactGraph = null
+    Files.copy(projectDir.resolve("src/test/resources/expected-modules.xml"),
+        projectDir.resolve("build/test/idea-test.ipr"))
+
+    plugin.iml()
+
+    assertTrue(Files.isRegularFile(projectDir.resolve("build/test/idea-test.iml")))
+    assertFalse(Files.exists(projectDir.resolve("build/test/.idea")))
+  }
+
+  @Test
+  void imlExisting_noModulesFile() throws Exception {
+    // Use case: updating an existing module file never adds IntelliJ IDEA project files
+    project.dependencies = null
+    project.artifactGraph = null
+    Files.copy(projectDir.resolve("src/test/resources/test.iml"), projectDir.resolve("build/test/idea-test.iml"))
+
+    plugin.iml()
+
+    assertFalse(Files.exists(projectDir.resolve("build/test/.idea")))
+  }
+
+  @Test(expectedExceptions = RuntimeFailureException.class,
+      expectedExceptionsMessageRegExp = ".*isn't readable and writable")
+  void imlNotWritable() throws Exception {
+    // Use case: an existing module file that can't be written fails the build instead of being replaced
+    def imlFile = projectDir.resolve("build/test/idea-test.iml")
+    Files.copy(projectDir.resolve("src/test/resources/test.iml"), imlFile)
+    imlFile.toFile().setWritable(false)
+
+    plugin.iml()
   }
 
   @Test
