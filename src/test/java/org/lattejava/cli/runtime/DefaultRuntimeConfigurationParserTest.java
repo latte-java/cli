@@ -69,4 +69,21 @@ public class DefaultRuntimeConfigurationParserTest extends BaseUnitTest {
     assertNull(config.command);
     assertEquals(config.args, List.of("build"));
   }
+
+  @Test
+  public void parseNothingToRunShowsHelp() {
+    // Use case: with no target and no command there is nothing to run, so the help is shown, with or without switches
+    DefaultRuntimeConfigurationParser parser = new DefaultRuntimeConfigurationParser();
+    assertTrue(parser.parse().help);
+    assertTrue(parser.parse("--noColor", "--someSwitch=value").help);
+  }
+
+  @Test
+  public void parseSomethingToRunDoesNotShowHelp() {
+    // Use case: a target, a command, or a request for the target list runs that instead of showing the help
+    DefaultRuntimeConfigurationParser parser = new DefaultRuntimeConfigurationParser();
+    assertFalse(parser.parse("build").help);
+    assertFalse(parser.parse("upgrade").help);
+    assertFalse(parser.parse("--listTargets").help);
+  }
 }
