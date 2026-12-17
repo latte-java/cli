@@ -102,16 +102,7 @@ Tests also start their own HTTP servers on ports 7042, 7043, 8765, 8766 and 8910
 4. Checksums verified (SHA256 for Latte repos, SHA1 for Maven repos)
 
 ### License
-All new source files must use the MIT license header with copyright assigned to "The Latte Project":
-
-```
-/*
- * Copyright (c) 2026, The Latte Project, All Rights Reserved
- *
- * Licensed under the MIT License (the "License");
- * you may not use this file except in compliance with the License.
- */
-```
+New source files use the SPDX header from `.claude/rules/java-copyright.md`.
 
 ### Key Conventions
 - Artifact metadata uses `.amd` (JSON)
