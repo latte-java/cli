@@ -17,19 +17,25 @@ class POMSettings {
    *   [
    *     "compile": ["scope": "compile", "optional": false],
    *     "compile-optional": ["scope": "compile", "optional": true],
+   *     "compile-processors": ["scope": "provided", "optional": false],
    *     "provided": ["scope": "provided", "optional": false],
    *     "runtime": ["scope": "runtime", "optional": false],
    *     "test-compile": ["scope": "test", "optional": false],
+   *     "test-compile-processors": ["scope": "test", "optional": false],
    *     "test-runtime": ["scope": "test", "optional": false]
    * ]
    * </pre>
+   *
+   * A project that uses any other dependency group must add it here.
    */
   Map<String, List<Map<String, Object>>> groupToScope = [
       "compile": ["scope": "compile", "optional": false],
       "compile-optional": ["scope": "compile", "optional": true],
+      "compile-processors": ["scope": "provided", "optional": false],
       "provided": ["scope": "provided", "optional": false],
       "runtime": ["scope": "runtime", "optional": false],
       "test-compile": ["scope": "test", "optional": false],
+      "test-compile-processors": ["scope": "test", "optional": false],
       "test-runtime": ["scope": "test", "optional": false]
   ]
 }

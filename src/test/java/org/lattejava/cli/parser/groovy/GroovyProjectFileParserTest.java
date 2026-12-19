@@ -235,6 +235,23 @@ public class GroovyProjectFileParserTest extends BaseUnitTest {
   }
 
   @Test
+  public void parseMavenPublishWorkflow() {
+    // Use case: A release can publish to Latte, Maven Central and another Maven repository.
+    GroovyProjectFileParser parser = new GroovyProjectFileParser(output, new DefaultTargetGraphBuilder());
+    Path buildFile = projectDir.resolve("src/test/java/org/lattejava/cli/parser/groovy/maven-publish-workflow.latte");
+    Project project = parser.parse(buildFile, new RuntimeConfiguration());
+
+    assertEquals(project.publishWorkflow.processes.size(), 3);
+    assertTrue(project.publishWorkflow.processes.get(0) instanceof LatteProcess);
+    assertTrue(project.publishWorkflow.processes.get(1) instanceof MavenCentralProcess);
+
+    MavenProcess maven = (MavenProcess) project.publishWorkflow.processes.get(2);
+    assertEquals(maven.url, "https://nexus.example.com/releases");
+    assertEquals(maven.username, "user");
+    assertEquals(maven.password, "secret");
+  }
+
+  @Test
   public void parseWithSwitches() {
     GroovyProjectFileParser parser = new GroovyProjectFileParser(output, new DefaultTargetGraphBuilder());
     Path buildFile = projectDir.resolve("src/test/java/org/lattejava/cli/parser/groovy/simple.latte");

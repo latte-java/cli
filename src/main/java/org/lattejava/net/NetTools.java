@@ -90,6 +90,46 @@ public class NetTools {
         : fetchFile(uri, checksum);
   }
 
+  /**
+   * Uploads the given bytes to the given URI using an HTTP PUT.
+   *
+   * @param uri      The URI to upload to.
+   * @param username (Optional) The username that might be used to connect to the resource.
+   * @param password (Optional) The password that might be used to connect to the resource.
+   * @param bytes    The bytes to upload.
+   * @throws IOException If the upload failed or the server responded with anything other than a 2xx status code.
+   */
+  public static void upload(URI uri, String username, String password, byte[] bytes) throws IOException {
+    var requestBuilder = HttpRequest.newBuilder()
+                                    .uri(uri)
+                                    .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes))
+                                    .timeout(Duration.ofMinutes(5));
+    addBasicAuthentication(requestBuilder, username, password);
+
+    HttpResponse<String> response;
+    try {
+      response = httpClient.send(requestBuilder.build(), BodyHandlers.ofString());
+    } catch (IOException e) {
+      throw new IOException("Failed to upload to [" + uri + "]. Reason [" + e.getMessage() + "]", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("The upload to [" + uri + "] was interrupted", e);
+    }
+
+    if (response.statusCode() / 100 != 2) {
+      throw new IOException("Failed to upload to [" + uri + "]. The server responded with HTTP status [" + response.statusCode() + "] and body [" + response.body() + "]");
+    }
+  }
+
+  private static void addBasicAuthentication(HttpRequest.Builder requestBuilder, String username, String password) {
+    if (username == null) {
+      return;
+    }
+
+    String credentials = username + ":" + (password != null ? password : "");
+    requestBuilder.header("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)));
+  }
+
   private static Path fetchFile(URI uri, Checksum checksum) throws IOException {
     URLConnection uc = uri.toURL().openConnection();
     uc.setConnectTimeout(4_000);
@@ -105,10 +145,7 @@ public class NetTools {
                                     .uri(uri)
                                     .GET()
                                     .timeout(Duration.ofMillis(10_000));
-    if (username != null) {
-      String credentials = username + ":" + password;
-      requestBuilder.header("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes()));
-    }
+    addBasicAuthentication(requestBuilder, username, password);
 
     HttpResponse<InputStream> response;
     try {

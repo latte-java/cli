@@ -2,7 +2,7 @@
  * Copyright (c) 2014-2026 The Latte Project
  * SPDX-License-Identifier: MIT
  */
-project(group: "org.lattejava.plugin", name: "pom", version: "0.6.0", licenses: ["MIT"]) {
+project(group: "org.lattejava.plugin", name: "pom", version: "0.6.1", licenses: ["MIT"]) {
   workflow {
     standard()
   }
@@ -14,6 +14,9 @@ project(group: "org.lattejava.plugin", name: "pom", version: "0.6.0", licenses: 
     group(name: "provided") {
       dependency(id: "org.lattejava:cli:0.6.0")
       dependency(id: "org.lattejava:version:0.6.0")
+    }
+    group(name: "compile") {
+      dependency(id: "org.apache.groovy:groovy-xml:5.0.5")
     }
     group(name: "test-compile", export: false) {
       dependency(id: "org.testng:testng:7.12.0")

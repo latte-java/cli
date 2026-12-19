@@ -3,6 +3,8 @@
   "organizationId": "22a47ae2-54f4-4740-a23c-b102d15e7cd2",
   "missionTypes": [
     "java",
-    "cli"
-  ]
+    "cli",
+    "library"
+  ],
+  "agentTypes": []
 }

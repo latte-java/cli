@@ -188,6 +188,7 @@ class JavaPlugin extends BaseGroovyPlugin {
     FileSet fileSet = new FileSet(project.directory.resolve(layout.mainSourceDirectory))
     Set<String> packages = fileSet.toFileInfos()
         .stream()
+        .filter({ info -> info.relative.getParent() != null }) // Files like module-info.java don't have a package
         .map({ info -> info.relative.getParent().toString().replace("/", ".") })
         .collect(Collectors.toSet())
 
@@ -205,6 +206,21 @@ class JavaPlugin extends BaseGroovyPlugin {
     if (exitCode != 0) {
       fail("JavaDoc failed")
     }
+  }
+
+  /**
+   * Creates the project's JavaDoc Jar file. This calls {@link #document()} and then builds the file
+   * {@code [name]-[version]-javadoc.jar} in the {@code layout.jarOutputDirectory} from its output.
+   * <p>
+   * Here is an example of calling this method:
+   * <p>
+   * <pre>
+   *   java.documentJar()
+   * </pre>
+   */
+  void documentJar() {
+    document()
+    jarInternal("${project.name}-${project.version}-javadoc.jar", layout.docDirectory)
   }
 
   /**

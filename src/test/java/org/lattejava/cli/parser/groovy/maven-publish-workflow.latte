@@ -1,0 +1,10 @@
+project(group: "org.example", name: "maven-publish-test", version: "1.0.0", licenses: ["MIT"]) {
+  publishWorkflow {
+    latte()
+    mavenCentral()
+    maven(url: "https://nexus.example.com/releases", username: "user", password: "secret")
+  }
+}
+
+target(name: "build", description: "Builds the project") {
+}

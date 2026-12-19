@@ -19,6 +19,7 @@ import org.lattejava.cli.plugin.groovy.BaseGroovyPlugin
 import org.lattejava.cli.runtime.RuntimeConfiguration
 import org.w3c.dom.Document
 import org.w3c.dom.Element
+import org.w3c.dom.Node
 
 import groovy.xml.DOMBuilder
 import groovy.xml.dom.DOMCategory
@@ -36,26 +37,26 @@ class POMPlugin extends BaseGroovyPlugin {
   }
 
   /**
-   * Updates the project's pom.xml file using its dependencies. The optional closure is invoked and passed the Groovy
-   * {@link Node} instance for the root element of the pom.xml file.
+   * Updates the project's pom.xml file using its dependencies, creating the file if it doesn't exist. The optional
+   * closure is invoked and passed the Groovy {@link Node} instance for the root element of the pom.xml file.
    *
    * @param closure The closure.
    */
   void update(Closure closure = null) {
     Path pomFile = project.directory.resolve("pom.xml")
-    if (Files.isDirectory(pomFile) || !Files.isReadable(pomFile) || !Files.isWritable(pomFile)) {
+    boolean exists = Files.exists(pomFile)
+    if (exists && (Files.isDirectory(pomFile) || !Files.isReadable(pomFile) || !Files.isWritable(pomFile))) {
       fail("Maven pom.xml is not readable, writable, or is a directory (🤷)")
     }
 
     String text
-    if (Files.exists(pomFile)) {
+    if (exists) {
       output.infoln("Updating the project pom.xml file")
       byte[] bytes = Files.readAllBytes(pomFile)
       text = new String(bytes, StandardCharsets.UTF_8)
     } else {
       output.infoln("Creating the project pom.xml file")
-      text = """<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-</project>"""
+      text = """<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"></project>"""
     }
 
     Document document = DOMBuilder.newInstance().parseText(text)
@@ -65,16 +66,10 @@ class POMPlugin extends BaseGroovyPlugin {
     use(DOMCategory) {
       DOMCategory.setGlobalKeepIgnorableWhitespace(true)
 
-      Element dependencies = root.dependencies.find()
-      if (dependencies != null) {
-        dependencies.children().each { dep -> dependencies.removeChild(dep) }
-      }
+      removeChildren(findChild(root, "dependencies"))
 
       // Remove the existing licenses
-      Element licenses = root.licenses.find()
-      if (licenses != null) {
-        licenses.children().each { lic -> licenses.removeChild(lic) }
-      }
+      removeChildren(findChild(root, "licenses"))
 
       // Add the dependencies
       updatePOM(root)
@@ -82,6 +77,11 @@ class POMPlugin extends BaseGroovyPlugin {
       // Call the closure if it exists
       if (closure) {
         closure.call(root)
+      }
+
+      // Put the closing tag of a new file on its own line
+      if (!exists) {
+        closeNode(root, 0)
       }
 
       // Write out the POM file
@@ -100,18 +100,24 @@ class POMPlugin extends BaseGroovyPlugin {
   }
 
   private void updatePOM(Element pom) {
-    Element dependencies = pom.dependencies.find()
+    setElement(pom, "modelVersion", "4.0.0", 2)
+    setElement(pom, "groupId", project.group, 2)
+    setElement(pom, "artifactId", project.name, 2)
+    setElement(pom, "version", project.version.toString(), 2)
+
+    Element dependencies = findChild(pom, "dependencies")
     if (dependencies == null) {
       dependencies = appendNode(pom, "dependencies", 2)
     }
 
-    project.dependencies.groups.values().each { group ->
-      group.dependencies.each { dep ->
-        def options = settings.groupToScope[group.name]
-        if (options == null) {
-          options = ["scope": group.name, "optional": group.name.endsWith("-optional")]
-        }
+    project.dependencies?.groups?.values()?.each { group ->
+      def options = settings.groupToScope[group.name]
+      if (options == null) {
+        fail("The dependency group [%s] doesn't have a Maven scope. Add it to the pom plugin's settings like this:\n\n" +
+            "  pom.settings.groupToScope[\"%s\"] = [\"scope\": \"provided\", \"optional\": false]", group.name, group.name)
+      }
 
+      group.dependencies.each { dep ->
         Element dependency = appendNode(dependencies, "dependency", 4)
         setElement(dependency, "groupId", dep.id.group, 6)
         setElement(dependency, "artifactId", dep.id.name, 6)
@@ -142,7 +148,7 @@ class POMPlugin extends BaseGroovyPlugin {
 
     closeNode(dependencies, 2)
 
-    Element licenses = pom.licenses.find()
+    Element licenses = findChild(pom, "licenses")
     if (licenses == null) {
       licenses = appendNode(pom, "licenses", 2)
     }
@@ -156,10 +162,6 @@ class POMPlugin extends BaseGroovyPlugin {
     }
 
     closeNode(licenses, 2)
-
-    setElement(pom, "groupId", project.group, 2)
-    setElement(pom, "artifactId", project.name, 2)
-    setElement(pom, "version", project.version.toString(), 2)
   }
 
   private static Element appendNode(Element element, String name, int indent) {
@@ -181,12 +183,32 @@ class POMPlugin extends BaseGroovyPlugin {
     element.appendChild(element.getOwnerDocument().createTextNode(build.toString()))
   }
 
+  /**
+   * Finds a child element using only the DOM API. Groovy's {@code find} and {@code each} methods for DOM node lists are
+   * extension methods, and Groovy doesn't register those for classes that are loaded by Latte's plugin class loader.
+   */
+  private static Element findChild(Element element, String name) {
+    for (Node node = element.getFirstChild(); node != null; node = node.getNextSibling()) {
+      if (node instanceof Element && node.getNodeName() == name) {
+        return (Element) node
+      }
+    }
+
+    return null
+  }
+
+  private static void removeChildren(Element element) {
+    while (element != null && element.getFirstChild() != null) {
+      element.removeChild(element.getFirstChild())
+    }
+  }
+
   private static void setElement(Element root, String nodeName, String value, int indent) {
     if (value == null) {
       return
     }
 
-    Element node = root.get(nodeName).find()
+    Element node = findChild(root, nodeName)
     if (node == null) {
       node = appendNode(root, nodeName, indent)
     }

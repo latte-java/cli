@@ -23,11 +23,12 @@ import org.lattejava.io.FileTools
 import org.lattejava.output.Output
 import org.lattejava.output.SystemOutOutput
 import org.lattejava.cli.runtime.RuntimeConfiguration
+import org.lattejava.cli.runtime.RuntimeFailureException
 import org.testng.annotations.BeforeMethod
 import org.testng.annotations.BeforeSuite
 import org.testng.annotations.Test
 
-import static org.testng.Assert.assertEquals
+import static org.testng.Assert.*
 
 /**
  * Tests the POM plugin.
@@ -120,5 +121,59 @@ class POMPluginTest {
     String actual = new String(Files.readAllBytes(pomFile)).trim();
     String expected = new String(Files.readAllBytes(projectDir.resolve("src/test/resources/pom-expected.xml"))).trim();
     assertEquals(actual, expected)
+  }
+
+  @Test
+  void pomCreated() throws Exception {
+    // Use case: A missing pom.xml is created with everything Latte knows, and updating it again changes nothing.
+    project.dependencies = new Dependencies(
+        new DependencyGroup("compile-processors", true, new Artifact("org.lattejava.test:processor:1.0.0")),
+        new DependencyGroup("test-compile-processors", false, new Artifact("org.lattejava.test:test-processor:2.0.0"))
+    )
+    def pomFile = projectDir.resolve("build/test/pom.xml")
+
+    // Create the file
+    plugin.update()
+    String created = Files.readString(pomFile)
+    assertEquals(created.trim(), Files.readString(projectDir.resolve("src/test/resources/pom-created-expected.xml")).trim())
+
+    // Update it
+    plugin.update()
+    assertEquals(Files.readString(pomFile), created)
+  }
+
+  @Test
+  void pomModelVersionAdded() throws Exception {
+    // Use case: An existing pom.xml that has no model version gets one, even when the project has no dependencies.
+    project.dependencies = null
+    def pomFile = projectDir.resolve("build/test/pom.xml")
+    Files.writeString(pomFile, '<project xmlns="http://maven.apache.org/POM/4.0.0"><name>Kept</name></project>')
+
+    plugin.update()
+
+    String actual = Files.readString(pomFile)
+    assertTrue(actual.contains("<modelVersion>4.0.0</modelVersion>"), actual)
+    assertTrue(actual.contains("<name>Kept</name>"), actual)
+  }
+
+  @Test
+  void pomUnknownGroup() throws Exception {
+    // Use case: A dependency group without a Maven scope fails without writing the file, until the settings map it.
+    project.dependencies = new Dependencies(
+        new DependencyGroup("codegen", false, new Artifact("org.lattejava.test:codegen:1.0.0"))
+    )
+    def pomFile = projectDir.resolve("build/test/pom.xml")
+
+    // The default settings don't know the group
+    def e = expectThrows(RuntimeFailureException.class, { -> plugin.update() })
+    assertTrue(e.message.startsWith("The dependency group [codegen] doesn't have a Maven scope."), e.message)
+    assertFalse(Files.exists(pomFile))
+
+    // Map the group
+    plugin.settings.groupToScope["codegen"] = ["scope": "provided", "optional": true]
+    plugin.update()
+    String actual = Files.readString(pomFile)
+    assertTrue(actual.contains("<scope>provided</scope>"), actual)
+    assertTrue(actual.contains("<optional>true</optional>"), actual)
   }
 }

@@ -146,9 +146,10 @@ public class WorkflowDelegate {
     }
 
     /**
-     * Adds a {@link MavenProcess} to the workflow that uses the given attributes.
+     * Adds a {@link MavenProcess} to the workflow that uses the given attributes. In a {@code publishWorkflow}, the
+     * username and password are required.
      *
-     * @param attributes Optionally a map that contains a URL attribute.
+     * @param attributes Optionally a map that contains a URL, username and password attribute.
      */
     public void maven(Map<String, Object> attributes) {
       String url = GroovyTools.toString(attributes, "url");
@@ -172,6 +173,13 @@ public class WorkflowDelegate {
           null,
           intDir != null ? intDir : cache,
           dir != null ? dir : defaultMavenDir));
+    }
+
+    /**
+     * Adds a {@link MavenCentralProcess} to the workflow, which publishes releases to Maven Central.
+     */
+    public void mavenCentral() {
+      processes.add(new MavenCentralProcess(output));
     }
 
     /**

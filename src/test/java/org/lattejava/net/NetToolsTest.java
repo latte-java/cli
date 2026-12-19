@@ -4,10 +4,15 @@
  */
 package org.lattejava.net;
 
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
 
 import org.lattejava.BaseUnitTest;
 import org.lattejava.security.Algorithm;
@@ -24,6 +29,40 @@ import static org.testng.Assert.fail;
  * The net tools test.
  */
 public class NetToolsTest extends BaseUnitTest {
+  @Test
+  public void basicAuthentication() throws Exception {
+    // Use case: Downloads and uploads send the same credentials, a missing password is sent as an empty one, and nothing
+    // is sent without a username.
+    List<String> headers = new ArrayList<>();
+    HttpServer authServer = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+    authServer.createContext("/", exchange -> {
+      headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
+      exchange.getRequestBody().readAllBytes();
+      exchange.sendResponseHeaders(200, -1);
+      exchange.close();
+    });
+    authServer.start();
+
+    try {
+      URI uri = URI.create("http://localhost:" + authServer.getAddress().getPort() + "/file");
+      for (String[] credentials : new String[][]{{"User", "Pass"}, {"User", null}, {null, null}}) {
+        NetTools.downloadToPath(uri, credentials[0], credentials[1], null);
+        NetTools.upload(uri, credentials[0], credentials[1], new byte[]{1});
+      }
+    } finally {
+      authServer.stop(0);
+    }
+
+    List<String> expected = new ArrayList<>();
+    for (String credentials : new String[]{"User:Pass", "User:"}) {
+      String header = "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+      expected.addAll(List.of(header, header));
+    }
+    expected.add(null);
+    expected.add(null);
+    assertEquals(headers, expected);
+  }
+
   @Test
   public void build() throws URISyntaxException {
     URI uri = NetTools.build("http://www.example.com", "org/apache/commons", "common-collections", "3.0", "commons-collections-3.0.jar");

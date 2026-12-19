@@ -83,6 +83,9 @@ class JavaPluginTest {
     plugin.document()
     assertTrue(Files.isRegularFile(projectDir.resolve("test-project/build/doc/index.html")))
 
+    plugin.documentJar()
+    assertJarContains(projectDir.resolve("test-project/build/jars/test-project-1.0.0-javadoc.jar"), "index.html", "org/lattejava/test/MyClass.html")
+
     // Smokescreen
     plugin.printJDKModuleDeps()
   }
@@ -111,6 +114,10 @@ class JavaPluginTest {
     plugin.jar()
     assertTrue(Files.isRegularFile(projectDir.resolve("test-module/build/jars/test-module-1.0.0.jar")))
     assertJarContains(projectDir.resolve("test-module/build/jars/test-module-1.0.0.jar"), "module-info.class", "org/lattejava/test/MyClass.class", "main.txt")
+
+    // The module-info.java file has no package, so it must not be passed to JavaDoc as one
+    plugin.documentJar()
+    assertJarContains(projectDir.resolve("test-module/build/jars/test-module-1.0.0-javadoc.jar"), "index.html", "org.lattejava.test/org/lattejava/test/MyClass.html")
   }
 
   @Test

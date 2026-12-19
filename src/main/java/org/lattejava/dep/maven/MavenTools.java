@@ -214,7 +214,7 @@ public class MavenTools {
     return licenses;
   }
 
-  private static String childText(Element root, String childName) {
+  public static String childText(Element root, String childName) {
     Element child = firstChild(root, childName);
     if (child != null) {
       return child.getTextContent();
@@ -223,7 +223,7 @@ public class MavenTools {
     return null;
   }
 
-  private static Element firstChild(Element root, String childName) {
+  public static Element firstChild(Element root, String childName) {
     NodeList childList = root.getChildNodes();
     for (int i = 0; i < childList.getLength(); i++) {
       Node childNode = childList.item(i);
