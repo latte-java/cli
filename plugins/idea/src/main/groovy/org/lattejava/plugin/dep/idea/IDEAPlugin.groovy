@@ -140,7 +140,7 @@ class IDEAPlugin extends BaseGroovyPlugin {
 
   /**
    * Builds a module that matches the default layout of the Java and Groovy plugins. Only the source and resource
-   * directories that exist are added.
+   * directories that exist are added. The generated source directories of the Java plugin's layout are always added.
    */
   private Node defaultModule() {
     Node root = new Node(null, "module", [type: "JAVA_MODULE", version: "4"])
@@ -162,6 +162,10 @@ class IDEAPlugin extends BaseGroovyPlugin {
         content.appendNode("sourceFolder", [url: 'file://$MODULE_DIR$/' + directory] + attributes)
       }
     }
+
+    // The generated directories are made by the build, so they are added even when they don't exist yet
+    content.appendNode("sourceFolder", [url: 'file://$MODULE_DIR$/build/generated/main', isTestSource: "false", generated: "true"])
+    content.appendNode("sourceFolder", [url: 'file://$MODULE_DIR$/build/generated/test', isTestSource: "true", generated: "true"])
     content.appendNode("excludeFolder", [url: 'file://$MODULE_DIR$/build'])
 
     component.appendNode("orderEntry", [type: "inheritedJdk"])
