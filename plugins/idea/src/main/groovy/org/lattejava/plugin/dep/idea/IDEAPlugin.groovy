@@ -38,20 +38,28 @@ class IDEAPlugin extends BaseGroovyPlugin {
   }
 
   /**
-   * Updates the project's .iml file using its dependencies. The optional closure is invoked and passed the Groovy
-   * {@link Node} instance for the root element of the .iml file.
+   * Updates the project's .iml file using its dependencies. If the file doesn't exist, it is created with the standard
+   * Latte layout first, along with a .idea/modules.xml when the project has no IntelliJ IDEA project files. The
+   * optional closure is invoked and passed the Groovy {@link Node} instance for the root element of the .iml file.
    *
    * @param closure The closure.
    */
   void iml(Closure closure = null) {
     Path imlFile = project.directory.resolve(FileTools.toPath(settings.imlFile))
-    if (!Files.isRegularFile(imlFile) || !Files.isReadable(imlFile) || !Files.isWritable(imlFile)) {
-      fail("IntelliJ IDEA module file [${imlFile}] doesn't exist or isn't readable and writable")
+    boolean exists = Files.exists(imlFile)
+    Node root
+    if (exists) {
+      if (!Files.isRegularFile(imlFile) || !Files.isReadable(imlFile) || !Files.isWritable(imlFile)) {
+        fail("IntelliJ IDEA module file [${imlFile}] isn't readable and writable")
+      }
+
+      output.infoln("Updating the project IML file [${imlFile}]")
+      root = new XmlParser().parse(imlFile.toFile())
+    } else {
+      output.infoln("Creating the project IML file [${imlFile}]")
+      root = defaultModule()
     }
 
-    output.infoln("Updating the project IML file [${imlFile}]")
-
-    Node root = new XmlParser().parse(imlFile.toFile())
     Node component = root.component.find { it.@name == 'NewModuleRootManager' }
     if (!component) {
       fail("Invalid IntelliJ IDEA module file [${imlFile}]. It doesn't appear to be valid.")
@@ -85,6 +93,10 @@ class IDEAPlugin extends BaseGroovyPlugin {
     def result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + writer.toString().replace("/>", " />").trim() + "\n\n"
     output.debugln("New .iml file is\n\n%s", result)
     imlFile.toFile().write(result)
+
+    if (!exists) {
+      writeModulesFile(imlFile)
+    }
 
     output.infoln("Update complete")
   }
@@ -124,6 +136,68 @@ class IDEAPlugin extends BaseGroovyPlugin {
         } as Graph.GraphConsumer)
       }
     }
+  }
+
+  /**
+   * Builds a module that matches the default layout of the Java and Groovy plugins. Only the source and resource
+   * directories that exist are added. The generated source directories of the Java plugin's layout are always added.
+   */
+  private Node defaultModule() {
+    Node root = new Node(null, "module", [type: "JAVA_MODULE", version: "4"])
+    Node component = root.appendNode("component", [name: "NewModuleRootManager", "inherit-compiler-output": "false"])
+    component.appendNode("output", [url: 'file://$MODULE_DIR$/build/classes/main'])
+    component.appendNode("output-test", [url: 'file://$MODULE_DIR$/build/classes/test'])
+    component.appendNode("exclude-output")
+
+    Node content = component.appendNode("content", [url: 'file://$MODULE_DIR$'])
+    [
+        "src/main/java"     : [isTestSource: "false"],
+        "src/main/groovy"   : [isTestSource: "false"],
+        "src/test/java"     : [isTestSource: "true"],
+        "src/test/groovy"   : [isTestSource: "true"],
+        "src/main/resources": [type: "java-resource"],
+        "src/test/resources": [type: "java-test-resource"]
+    ].each { directory, attributes ->
+      if (Files.isDirectory(project.directory.resolve(directory))) {
+        content.appendNode("sourceFolder", [url: 'file://$MODULE_DIR$/' + directory] + attributes)
+      }
+    }
+
+    // The generated directories are made by the build, so they are added even when they don't exist yet
+    content.appendNode("sourceFolder", [url: 'file://$MODULE_DIR$/build/generated/main', isTestSource: "false", generated: "true"])
+    content.appendNode("sourceFolder", [url: 'file://$MODULE_DIR$/build/generated/test', isTestSource: "true", generated: "true"])
+    content.appendNode("excludeFolder", [url: 'file://$MODULE_DIR$/build'])
+
+    component.appendNode("orderEntry", [type: "inheritedJdk"])
+    component.appendNode("orderEntry", [type: "sourceFolder", forTests: "false"])
+    return root
+  }
+
+  /**
+   * Writes a .idea/modules.xml that lists the module. Without it, IntelliJ IDEA ignores the .iml file when it opens the
+   * project directory, detects modules of its own and overwrites the file. A project directory that already has a .idea
+   * directory or a .ipr file is left alone.
+   */
+  private void writeModulesFile(Path imlFile) {
+    Path ideaDirectory = project.directory.resolve(".idea")
+    if (Files.exists(ideaDirectory) || project.directory.toFile().list().any { it.endsWith(".ipr") }) {
+      return
+    }
+
+    Path modulesFile = ideaDirectory.resolve("modules.xml")
+    output.infoln("Creating the IntelliJ IDEA project file [${modulesFile}]")
+
+    String path = '$PROJECT_DIR$/' + project.directory.relativize(imlFile)
+    Files.createDirectories(ideaDirectory)
+    modulesFile.toFile().write("""<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://${path}" filepath="${path}" />
+    </modules>
+  </component>
+</project>
+""")
   }
 
   private toRelativePATH(Path path, String userHome) {
