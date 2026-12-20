@@ -37,6 +37,11 @@ import org.lattejava.version.Version;
  */
 public class InstallCommand implements Command {
   @Override
+  public boolean requiresParsedProject() {
+    return true;
+  }
+
+  @Override
   public void run(RuntimeConfiguration configuration, Output output, Project project) {
     if (project == null) {
       throw new RuntimeFailureException("The install command requires a project.latte file.");

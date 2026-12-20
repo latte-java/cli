@@ -17,6 +17,8 @@ import org.lattejava.cli.command.UpgradeCommand;
 import org.lattejava.cli.domain.Project;
 import org.lattejava.cli.parser.ParseException;
 import org.lattejava.cli.parser.ProjectFileParser;
+import org.lattejava.cli.parser.groovy.GroovySourceTools;
+import org.lattejava.cli.parser.groovy.ProjectFileTools;
 import org.lattejava.cli.plugin.PluginLoadException;
 import org.lattejava.dep.LicenseException;
 import org.lattejava.dep.PublishException;
@@ -33,7 +35,8 @@ import org.lattejava.version.VersionException;
  * Default runner. This handles global command dispatch, project file parsing, and target execution.
  * <p>
  * Global commands (like {@code init}) can run without a project file. If a project file exists and defines a target
- * that matches a global command name, the target takes precedence and a warning is printed.
+ * that matches a global command name, the target takes precedence. A command that doesn't read the parsed project runs
+ * without parsing the project file, which saves compiling it and loading its plugins.
  *
  * @author Brian Pontarelli
  */
@@ -70,49 +73,54 @@ public class DefaultRunner implements Runner {
 
     Path projectFile = projectDir.resolve("project.latte");
     boolean hasProjectFile = Files.isRegularFile(projectFile) && Files.isReadable(projectFile);
+    Command command = runtimeConfiguration.command != null ? COMMANDS.get(runtimeConfiguration.command) : null;
 
-    // No project file — handle commands, help, version, or error
+    // No project file — handle commands, help, or error
     if (!hasProjectFile) {
-      if (runtimeConfiguration.command != null) {
-        dispatchCommand(runtimeConfiguration, null);
-        return;
+      if (command != null) {
+        command.run(runtimeConfiguration, output, null);
       } else if (runtimeConfiguration.help) {
         Main.printHelp(output);
-        return;
       } else {
         throw new RunException("Project file [project.latte] is missing or not readable.");
       }
+
+      return;
     }
 
-    // Project file exists — parse it
-    Project project = projectFileParser.parse(projectFile, runtimeConfiguration);
+    // Help and the target list need the parsed targets, and a target named after the command runs in its place. Only a
+    // command that doesn't read the parsed project, and has no target with its name, skips the parse.
+    boolean parse = runtimeConfiguration.help || runtimeConfiguration.listTargets || command == null ||
+        command.requiresParsedProject() || definesTarget(projectFile, runtimeConfiguration.command);
+    Project project = parse
+        ? projectFileParser.parse(projectFile, runtimeConfiguration)
+        : new Project(projectFile.toAbsolutePath().getParent(), output);
 
     if (runtimeConfiguration.help) {
       printHelp(project);
-      return;
     } else if (runtimeConfiguration.listTargets) {
       printTargets(project);
-      return;
-    }
-
-    // If a global command was specified, check if the project overrides it with a target
-    if (runtimeConfiguration.command != null) {
-      if (project.targets.containsKey(runtimeConfiguration.command)) {
+    } else if (command != null && !project.targets.containsKey(runtimeConfiguration.command)) {
+      // An unparsed project has no targets, so its command always runs here
+      command.run(runtimeConfiguration, output, project);
+    } else {
+      // A target named after the command runs in its place
+      if (command != null) {
         runtimeConfiguration.args.addFirst(runtimeConfiguration.command);
-      } else {
-        dispatchCommand(runtimeConfiguration, project);
-        return;
       }
-    }
 
-    projectRunner.run(project, runtimeConfiguration.args);
+      projectRunner.run(project, runtimeConfiguration.args);
+    }
   }
 
-  private void dispatchCommand(RuntimeConfiguration runtimeConfiguration, Project project) {
-    Command command = COMMANDS.get(runtimeConfiguration.command);
-    if (command != null) {
-      command.run(runtimeConfiguration, output, project);
-    }
+  /**
+   * Looks for a target by scanning the project file's source rather than compiling it. Any string literal in a
+   * {@code target(...)} call's arguments that equals the name counts.
+   */
+  private static boolean definesTarget(Path projectFile, String name) {
+    String source = ProjectFileTools.readProjectFile(projectFile);
+    return GroovySourceTools.findMethodCallStringArguments(source, "target").stream()
+                            .anyMatch(literal -> literal.value().equals(name));
   }
 
   private void printHelp(Project project) {

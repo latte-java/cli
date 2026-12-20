@@ -32,7 +32,8 @@ public class DefaultRuntimeConfigurationParser implements RuntimeConfigurationPa
    *   --switch=value
    * </pre>
    * <p>
-   * All other arguments are considered targets to execute.
+   * All other arguments are considered targets to execute. With no targets and no command there is nothing to run, so
+   * the help is displayed, unless the targets were asked for with {@code --listTargets}.
    * </p>
    * <p>
    * This parser does care about ordering of the arguments at all.
@@ -67,6 +68,10 @@ public class DefaultRuntimeConfigurationParser implements RuntimeConfigurationPa
       } else {
         configuration.args.add(argument);
       }
+    }
+
+    if (configuration.command == null && configuration.args.isEmpty() && !configuration.listTargets) {
+      configuration.help = true;
     }
 
     return configuration;

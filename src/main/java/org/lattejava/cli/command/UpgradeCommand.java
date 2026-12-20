@@ -309,6 +309,7 @@ public class UpgradeCommand implements Command {
     }
 
     String currentVersion = Main.class.getPackage().getImplementationVersion();
+    output.infoln("Checking for the latest Latte release...");
 
     // The releases page redirects to the latest tag, so the tag is read from where the request ends up. The GitHub API
     // also has it, but it allows an unauthenticated caller only 60 requests an hour per IP address and answers 403 after
@@ -353,6 +354,9 @@ public class UpgradeCommand implements Command {
       Path tempDir = Files.createTempDirectory("latte-upgrade-");
 
       try {
+        long size = downloadResponse.headers().firstValueAsLong("Content-Length").orElse(-1);
+        String sizeText = size > 0 ? String.format(" (%.1f MB)", size / 1_000_000.0) : "";
+        output.infoln("Downloading [" + downloadUrl + "]" + sizeText);
         Files.copy(downloadResponse.body(), tempTarball, StandardCopyOption.REPLACE_EXISTING);
 
         // Extract the tarball
