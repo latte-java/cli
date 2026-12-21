@@ -118,6 +118,11 @@ class JavaPluginTest {
     // The module-info.java file has no package, so it must not be passed to JavaDoc as one
     plugin.documentJar()
     assertJarContains(projectDir.resolve("test-module/build/jars/test-module-1.0.0-javadoc.jar"), "index.html", "org.lattejava.test/org/lattejava/test/MyClass.html")
+
+    // A package the module does not export is compiled but left out of the JavaDoc
+    assertTrue(Files.isRegularFile(projectDir.resolve("test-module/build/classes/main/org/lattejava/test/internal/Helper.class")))
+    assertFalse(Files.exists(projectDir.resolve("test-module/build/doc/org.lattejava.test/org/lattejava/test/internal")),
+        "Expected the unexported package to be left out of the JavaDoc")
   }
 
   @Test

@@ -194,10 +194,11 @@ class JavaPlugin extends BaseGroovyPlugin {
         .map({ info -> info.relative.getParent().toString().replace("/", ".") })
         .collect(Collectors.toSet())
 
-    String moduleArgs = settings.moduleBuild ? "--module ${resolveModuleName()}" : ""
+    // For a module, JavaDoc documents the exported packages. Naming packages would also document the unexported ones.
+    String sourceArgs = settings.moduleBuild ? "--module ${resolveModuleName()}" : packages.join(" ")
     Classpath classpath = resolveRunClasspath(settings.mainDependencies, settings.libraryDirectories, [])
     String pathArgs = classpath.toString(settings.moduleBuild ? "--module-path " : "-classpath ")
-    String command = "${javaDocPath} ${pathArgs} ${settings.docArguments} -sourcepath ${sourceDirectories.join(File.pathSeparator)} -d ${layout.docDirectory} ${moduleArgs} ${packages.join(" ")}"
+    String command = "${javaDocPath} ${pathArgs} ${settings.docArguments} -sourcepath ${sourceDirectories.join(File.pathSeparator)} -d ${layout.docDirectory} ${sourceArgs}"
     output.debugln("Executing JavaDoc command [%s]", command)
 
     Process process = command.execute([], project.directory.toFile())
