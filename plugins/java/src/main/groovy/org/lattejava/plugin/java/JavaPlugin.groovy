@@ -185,9 +185,11 @@ class JavaPlugin extends BaseGroovyPlugin {
 
     output.infoln("Generating JavaDoc to [%s]", layout.docDirectory)
 
-    FileSet fileSet = new FileSet(project.directory.resolve(layout.mainSourceDirectory))
-    Set<String> packages = fileSet.toFileInfos()
-        .stream()
+    // The generated source directory only exists when an annotation processor (or another tool) wrote to it
+    List<Path> sourceDirectories = [layout.mainSourceDirectory, layout.mainGeneratedOutputDirectory]
+        .findAll { dir -> Files.isDirectory(project.directory.resolve(dir)) }
+    Set<String> packages = sourceDirectories.stream()
+        .flatMap({ dir -> new FileSet(project.directory.resolve(dir)).toFileInfos().stream() })
         .filter({ info -> info.relative.getParent() != null }) // Files like module-info.java don't have a package
         .map({ info -> info.relative.getParent().toString().replace("/", ".") })
         .collect(Collectors.toSet())
@@ -195,7 +197,7 @@ class JavaPlugin extends BaseGroovyPlugin {
     String moduleArgs = settings.moduleBuild ? "--module ${resolveModuleName()}" : ""
     Classpath classpath = resolveRunClasspath(settings.mainDependencies, settings.libraryDirectories, [])
     String pathArgs = classpath.toString(settings.moduleBuild ? "--module-path " : "-classpath ")
-    String command = "${javaDocPath} ${pathArgs} ${settings.docArguments} -sourcepath ${layout.mainSourceDirectory} -d ${layout.docDirectory} ${moduleArgs} ${packages.join(" ")}"
+    String command = "${javaDocPath} ${pathArgs} ${settings.docArguments} -sourcepath ${sourceDirectories.join(File.pathSeparator)} -d ${layout.docDirectory} ${moduleArgs} ${packages.join(" ")}"
     output.debugln("Executing JavaDoc command [%s]", command)
 
     Process process = command.execute([], project.directory.toFile())

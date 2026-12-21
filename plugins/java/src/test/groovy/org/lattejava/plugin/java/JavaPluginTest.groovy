@@ -582,6 +582,29 @@ class JavaPluginTest {
         "Expected no -s flag for a project without a compile-processors group; commands:\n" + plainOutput.commands.join("\n"))
   }
 
+  @Test
+  void processorDocument() throws Exception {
+    // Use case: JavaDoc succeeds for a project whose main sources use a class an annotation processor generated, and
+    // the generated class is documented.
+    FileTools.prune(projectDir.resolve("build/cache"))
+
+    RecordingOutput output = new RecordingOutput(true)
+    output.enableDebug()
+    JavaPlugin plugin = setupPluginForTestProject("test-processor", output)
+
+    // Compile so the processor writes the generated source.
+    plugin.clean()
+    plugin.compileMain()
+    assertTrue(Files.isRegularFile(projectDir.resolve("test-processor/build/generated/main/org/lattejava/test/PointBuilder.java")))
+
+    // Document the main and generated sources.
+    plugin.document()
+    assertTrue(output.commands.any { it.contains("-sourcepath src/main/java${File.pathSeparator}build/generated/main") },
+        "Expected the javadoc command to include the generated source directory; commands:\n" + output.commands.join("\n"))
+    assertTrue(Files.isRegularFile(projectDir.resolve("test-processor/build/doc/org/lattejava/test/Points.html")))
+    assertTrue(Files.isRegularFile(projectDir.resolve("test-processor/build/doc/org/lattejava/test/PointBuilder.html")))
+  }
+
   private static JavaPlugin compileAndJarTestProject(String projectName) {
     JavaPlugin plugin = setupPluginForTestProject(projectName)
     FileTools.prune(projectDir.resolve("build/cache"))
