@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.lattejava.BaseUnitTest;
@@ -27,6 +29,7 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 import static org.testng.Assert.fail;
 
 /**
@@ -41,7 +44,7 @@ public class LatteProcessTest extends BaseUnitTest {
   @Test
   public void fetchReturnsNull() throws Exception {
     Path configFile = Files.createTempDirectory("latte-process-test").resolve("config.properties");
-    LatteProcess process = new LatteProcess(output, "http://localhost:8920", configFile,
+    LatteProcess process = new LatteProcess(output, "http://localhost:8920", null, configFile,
         new PublishAPIClient("http://localhost:8920", HttpClient.newHttpClient()));
 
     ResolvableItem item = new ResolvableItem("org.example", "myproject", "myproject", "1.0.0", "myproject-1.0.0.jar");
@@ -51,7 +54,7 @@ public class LatteProcessTest extends BaseUnitTest {
   @Test
   public void publishFailsWhenNotLoggedIn() throws Exception {
     Path configFile = Files.createTempDirectory("latte-process-test").resolve("config.properties");
-    LatteProcess process = new LatteProcess(output, "http://localhost:8921", configFile,
+    LatteProcess process = new LatteProcess(output, "http://localhost:8921", null, configFile,
         new PublishAPIClient("http://localhost:8921", HttpClient.newHttpClient()));
 
     Path artifact = Files.createTempFile("latte-artifact", ".jar");
@@ -95,7 +98,7 @@ public class LatteProcessTest extends BaseUnitTest {
     server.start();
 
     try {
-      LatteProcess process = new LatteProcess(output, "http://localhost:8922", configFile,
+      LatteProcess process = new LatteProcess(output, "http://localhost:8922", null, configFile,
           new PublishAPIClient("http://localhost:8922", HttpClient.newHttpClient()));
       ResolvableItem item = new ResolvableItem("org.example", "myproject", "myproject", "1.0.0", "myproject-1.0.0.jar");
 
@@ -114,9 +117,65 @@ public class LatteProcessTest extends BaseUnitTest {
   }
 
   @Test
+  public void publish_existing() throws Exception {
+    // Use case: A file that is already in the repository isn't uploaded again, and neither is its checksum. Both
+    // are uploaded when the file is missing.
+    Path configFile = Files.createTempDirectory("latte-process-test").resolve("config.properties");
+    new CredentialStore(configFile).store(new Tokens("AT", "RT"));
+    Path artifact = Files.createTempFile("latte-artifact", ".jar");
+    Files.writeString(artifact, "artifact-bytes");
+
+    var uploads = new AtomicInteger();
+    HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 8922), 0);
+    server.createContext("/repository/", exchange -> {
+      String name = exchange.getRequestURI().getPath().substring("/repository/org/example/myproject/1.0.0/".length());
+      exchange.sendResponseHeaders(name.equals("myproject-1.0.0.jar") ? 200 : name.equals("unclear.jar") ? 500 : 404, -1);
+      exchange.close();
+    });
+    server.createContext("/api/v1/publish/org.example", exchange -> {
+      byte[] body = """
+          {"url": "http://localhost:8922/upload"}""".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      exchange.getResponseBody().write(body);
+      exchange.close();
+    });
+    server.createContext("/upload", exchange -> {
+      uploads.incrementAndGet();
+      exchange.sendResponseHeaders(200, -1);
+      exchange.close();
+    });
+    server.start();
+
+    try {
+      LatteProcess process = new LatteProcess(output, "http://localhost:8922", "http://localhost:8922/repository", configFile,
+          new PublishAPIClient("http://localhost:8922", HttpClient.newHttpClient()));
+
+      // The JAR exists
+      for (String name : List.of("myproject-1.0.0.jar.sha256", "myproject-1.0.0.jar")) {
+        process.publish(new FetchResult(artifact, ItemSource.LATTE, new ResolvableItem("org.example", "myproject", "myproject", "1.0.0", name)));
+      }
+      assertEquals(uploads.get(), 0);
+
+      // The source JAR doesn't
+      for (String name : List.of("myproject-1.0.0-src.jar.sha256", "myproject-1.0.0-src.jar")) {
+        process.publish(new FetchResult(artifact, ItemSource.LATTE, new ResolvableItem("org.example", "myproject", "myproject", "1.0.0", name)));
+      }
+      assertEquals(uploads.get(), 2);
+
+      // An unclear answer stops the release instead of replacing a published file
+      ProcessFailureException e = expectThrows(ProcessFailureException.class, () -> process.publish(
+          new FetchResult(artifact, ItemSource.LATTE, new ResolvableItem("org.example", "myproject", "myproject", "1.0.0", "unclear.jar"))));
+      assertTrue(e.getMessage().endsWith("The response was HTTP status [500]"), e.getMessage());
+      assertEquals(uploads.get(), 2);
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   public void verifyPublishReadinessFailsWhenNotLoggedIn() throws Exception {
     Path configFile = Files.createTempDirectory("latte-process-test").resolve("config.properties");
-    LatteProcess process = new LatteProcess(output, "http://localhost:8940", configFile,
+    LatteProcess process = new LatteProcess(output, "http://localhost:8940", null, configFile,
         new PublishAPIClient("http://localhost:8940", HttpClient.newHttpClient()));
 
     Project project = new Project(Paths.get(""), output);
@@ -141,7 +200,7 @@ public class LatteProcessTest extends BaseUnitTest {
     server.start();
 
     try {
-      LatteProcess process = new LatteProcess(output, "http://localhost:8941", configFile,
+      LatteProcess process = new LatteProcess(output, "http://localhost:8941", null, configFile,
           new PublishAPIClient("http://localhost:8941", HttpClient.newHttpClient()));
 
       Project project = new Project(Paths.get(""), output);
@@ -170,7 +229,7 @@ public class LatteProcessTest extends BaseUnitTest {
     server.start();
 
     try {
-      LatteProcess process = new LatteProcess(output, "http://localhost:8942", configFile,
+      LatteProcess process = new LatteProcess(output, "http://localhost:8942", null, configFile,
           new PublishAPIClient("http://localhost:8942", HttpClient.newHttpClient()));
 
       Project project = new Project(Paths.get(""), output);

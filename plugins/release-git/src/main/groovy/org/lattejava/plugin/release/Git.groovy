@@ -68,19 +68,37 @@ class Git {
   }
 
   /**
+   * Determines if the given tag is on the current commit.
+   *
+   * @param tagName The tag name.
+   * @return True if the tag is on the current commit, false if it isn't.
+   * @throws RuntimeException If the "git tag -l" command fails.
+   */
+  boolean isTagOnHead(tagName) throws RuntimeException {
+    ProcessResult result = exec("git", "tag", "-l", tagName.toString(), "--points-at", "HEAD")
+    if (result.exitCode != 0) {
+      throw new RuntimeException("Unable to list the git tags.")
+    }
+
+    return result.output != null && result.output.length() > 0
+  }
+
+  /**
    * Creates a remote tag. This is a two part process and if the first step (create the local tag) fails, then this
-   * throws a RuntimeException.
+   * throws a RuntimeException. If the local tag already exists, this only pushes it.
    *
    * @param tagName The tag to create.
    * @param comment The comment used in the commit for the tag.
    */
   void tag(tagName, comment) throws RuntimeException {
-    ProcessResult result = exec("git", "tag", "-a", tagName.toString(), "-m", comment)
-    if (result.exitCode != 0) {
-      throw new RuntimeException("Unable to create the tag [${tagName}] in the local git repository. Exit code [${result.exitCode}]. Output is [${result.output}].")
+    if (!doesTagExist(tagName)) {
+      ProcessResult result = exec("git", "tag", "-a", tagName.toString(), "-m", comment)
+      if (result.exitCode != 0) {
+        throw new RuntimeException("Unable to create the tag [${tagName}] in the local git repository. Exit code [${result.exitCode}]. Output is [${result.output}].")
+      }
     }
 
-    result = exec("git", "push", "--tags")
+    ProcessResult result = exec("git", "push", "--tags")
     if (result.exitCode != 0) {
       throw new RuntimeException("Unable to push the tag [${tagName}] in the remote git repository. Exit code [${result.exitCode}]. Output is [${result.output}].")
     }

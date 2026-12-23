@@ -7,6 +7,7 @@ package org.lattejava.plugin.release
 import org.lattejava.cli.domain.Project
 import org.lattejava.cli.plugin.groovy.BaseGroovyPlugin
 import org.lattejava.cli.runtime.RuntimeConfiguration
+import org.lattejava.dep.workflow.PublishWorkflow
 import org.lattejava.dep.workflow.process.PublishReadiness
 import org.lattejava.output.Output
 import org.lattejava.plugin.dep.DependencyPlugin
@@ -48,8 +49,11 @@ class ReleaseGitPlugin extends BaseGroovyPlugin {
   private void publish() {
     output.infoln("Publishing project artifacts")
 
-    project.publications.allPublications().each({ publication ->
-      project.dependencyService.publish(publication, project.publishWorkflow)
+    // Finish each repository before starting the next one, so that a failure leaves the earlier ones complete
+    project.publishWorkflow.getProcesses().each({ process ->
+      project.publications.allPublications().each({ publication ->
+        project.dependencyService.publish(publication, new PublishWorkflow(process))
+      })
     })
   }
 
@@ -110,8 +114,11 @@ class ReleaseGitPlugin extends BaseGroovyPlugin {
       fail("Unable to fetch new tags from the remote git repository. Unable to perform a release.")
     }
 
-    if (git.doesTagExist(settings.tag)) {
-      fail("It appears that the tag [${settings.tag}] already exists.")
+    if (git.isTagOnHead(settings.tag)) {
+      output.infoln("The tag [${settings.tag}] is already on this commit. Resuming the release.")
+    } else if (git.doesTagExist(settings.tag)) {
+      fail("The tag [${settings.tag}] already exists on a different commit. Update the version of the project, or " +
+          "check out the tagged commit on a branch to finish that release.")
     }
   }
 
