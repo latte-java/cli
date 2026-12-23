@@ -14,6 +14,7 @@ import org.lattejava.dep.workflow.PublishWorkflow
 import org.lattejava.dep.workflow.Workflow
 import org.lattejava.dep.workflow.process.CacheProcess
 import org.lattejava.dep.workflow.process.Process
+import org.lattejava.dep.workflow.process.ProcessFailureException
 import org.lattejava.dep.workflow.process.PublishReadiness
 import org.lattejava.version.Version
 import org.lattejava.io.FileTools
@@ -164,6 +165,85 @@ class ReleaseGitPluginTest {
     }
 
     assertReleaseDidNotRun()
+  }
+
+  @Test
+  void releaseResumesAfterPublishFailure() throws Exception {
+    // Use case: A repository that fails doesn't stop the one before it from being complete, and running the release
+    // again on the tagged commit publishes to the one that failed.
+    project.dependencies = null
+    setupPublications(project, mainPub, mainPubSource, testPub, testPubSource)
+
+    boolean failing = true
+    List<String> published = []
+    Process second = [
+        verifyPublishReadiness: { p -> PublishReadiness.READY },
+        publish               : { fetchResult ->
+          if (failing) {
+            throw new ProcessFailureException("Rejected")
+          }
+          published << fetchResult.item().item
+          return null
+        }
+    ] as Process
+    project.publishWorkflow.processes.add(second)
+
+    // The second repository rejects the release
+    ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    plugin.cliVersion = "0.6.4"
+    expectThrows(ProcessFailureException.class, { plugin.release() })
+    assertTagsExist()
+    assertStatus(true)
+
+    // Run it again without changing anything in Git
+    failing = false
+    plugin.release()
+    assertTrue(published.contains("release-git-main-1.0.0.jar"))
+    assertTrue(published.contains("release-git-test-1.0.0-src.jar"))
+  }
+
+  @Test
+  void releaseResumesAfterTagPushFailure() throws Exception {
+    // Use case: A tag that was created but never pushed is pushed when the release is run again.
+    project.dependencies = null
+    setupPublications(project, mainPub, mainPubSource, testPub, testPubSource)
+    assertEquals("git tag -a 1.0.0 -m Release".execute([], gitDir.toFile()).waitFor(), 0)
+
+    ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    plugin.cliVersion = "0.6.4"
+    plugin.release()
+
+    assertTagsExist()
+    assertStatus(true)
+  }
+
+  @Test
+  void releaseResumeNeedsNewerLatte() throws Exception {
+    // Use case: A version of Latte that would upload published files again can't resume a release.
+    project.dependencies = null
+    setupPublications(project, mainPub, mainPubSource, testPub, testPubSource)
+    assertEquals("git tag -a 1.0.0 -m Release".execute([], gitDir.toFile()).waitFor(), 0)
+
+    ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    plugin.cliVersion = "0.6.3"
+    def e = expectThrows(RuntimeFailureException.class, { plugin.release() })
+    assertEquals(e.message, "The tag [1.0.0] is already on this commit, but resuming a release requires Latte [0.6.4] or later and this is [0.6.3]. Upgrade Latte and run the release again.")
+    assertStatus(false)
+  }
+
+  @Test
+  void releaseTagOnAnotherCommit() throws Exception {
+    // Use case: A version that was tagged on a different commit can't be released again.
+    project.dependencies = null
+    setupPublications(project, mainPub, mainPubSource, testPub, testPubSource)
+    assertEquals("git tag -a 1.0.0 -m Release".execute([], gitDir.toFile()).waitFor(), 0)
+    assertEquals("git commit --allow-empty -m Next".execute([], gitDir.toFile()).waitFor(), 0)
+    assertEquals("git push".execute([], gitDir.toFile()).waitFor(), 0)
+
+    ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    def e = expectThrows(RuntimeFailureException.class, { plugin.release() })
+    assertEquals(e.message, "The tag [1.0.0] already exists on a different commit. Update the version of the project, or to finish that release, check out the tagged commit on a new branch and push the branch.")
+    assertStatus(false)
   }
 
   @Test

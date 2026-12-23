@@ -6,10 +6,13 @@ package org.lattejava.plugin.release
 
 import org.lattejava.cli.domain.Project
 import org.lattejava.cli.plugin.groovy.BaseGroovyPlugin
+import org.lattejava.cli.runtime.Main
 import org.lattejava.cli.runtime.RuntimeConfiguration
+import org.lattejava.dep.workflow.PublishWorkflow
 import org.lattejava.dep.workflow.process.PublishReadiness
 import org.lattejava.output.Output
 import org.lattejava.plugin.dep.DependencyPlugin
+import org.lattejava.version.Version
 
 import static org.lattejava.lang.RuntimeTools.ProcessResult
 
@@ -19,6 +22,16 @@ import static org.lattejava.lang.RuntimeTools.ProcessResult
  * @author Brian Pontarelli
  */
 class ReleaseGitPlugin extends BaseGroovyPlugin {
+  /**
+   * The first version of Latte that skips files that are already published when a release is resumed.
+   */
+  static final Version RESUME_VERSION = new Version("0.6.4")
+
+  /**
+   * The version of Latte that is running, or null if it isn't known.
+   */
+  String cliVersion = Main.class.getPackage().getImplementationVersion()
+
   DependencyPlugin dependencyPlugin
 
   ReleaseGitSettings settings = new ReleaseGitSettings()
@@ -48,13 +61,21 @@ class ReleaseGitPlugin extends BaseGroovyPlugin {
   private void publish() {
     output.infoln("Publishing project artifacts")
 
-    project.publications.allPublications().each({ publication ->
-      project.dependencyService.publish(publication, project.publishWorkflow)
+    // Finish each repository before starting the next one, so that a failure leaves the earlier ones complete
+    project.publishWorkflow.getProcesses().each({ process ->
+      output.infoln("Publishing to [${process}]")
+      project.publications.allPublications().each({ publication ->
+        project.dependencyService.publish(publication, new PublishWorkflow(process))
+      })
     })
   }
 
   private void tag(Git git) {
-    output.infoln("Creating tag [${settings.tag}]")
+    if (git.doesTagExist(settings.tag)) {
+      output.infoln("Skipping the creation of the tag [${settings.tag}] because it already exists. Pushing it in case it wasn't pushed.")
+    } else {
+      output.infoln("Creating tag [${settings.tag}]")
+    }
 
     try {
       git.tag(settings.tag, "Release version [${settings.tag}].")
@@ -110,8 +131,16 @@ class ReleaseGitPlugin extends BaseGroovyPlugin {
       fail("Unable to fetch new tags from the remote git repository. Unable to perform a release.")
     }
 
-    if (git.doesTagExist(settings.tag)) {
-      fail("It appears that the tag [${settings.tag}] already exists.")
+    if (git.isTagOnHead(settings.tag)) {
+      if (cliVersion != null && new Version(cliVersion) < RESUME_VERSION) {
+        fail("The tag [${settings.tag}] is already on this commit, but resuming a release requires Latte [${RESUME_VERSION}] or " +
+            "later and this is [${cliVersion}]. Upgrade Latte and run the release again.")
+      }
+
+      output.infoln("The tag [${settings.tag}] is already on this commit. Resuming the release.")
+    } else if (git.doesTagExist(settings.tag)) {
+      fail("The tag [${settings.tag}] already exists on a different commit. Update the version of the project, or " +
+          "to finish that release, check out the tagged commit on a new branch and push the branch.")
     }
   }
 

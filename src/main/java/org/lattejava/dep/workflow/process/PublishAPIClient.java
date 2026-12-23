@@ -40,6 +40,32 @@ public class PublishAPIClient {
   }
 
   /**
+   * Determines if a file is in the repository.
+   *
+   * @param url The URL the file is downloaded from.
+   * @return True if the file exists, false if it doesn't.
+   * @throws ProcessFailureException If the repository returns anything other than a 200 or 404.
+   */
+  public boolean isPublished(String url) {
+    HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).timeout(Duration.ofSeconds(30)).HEAD().build();
+    HttpResponse<Void> response;
+    try {
+      response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+    } catch (IOException e) {
+      throw new ProcessFailureException("Unable to check if [" + url + "] exists. Message was [" + e.getMessage() + "]", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ProcessFailureException("The check if [" + url + "] exists was interrupted.");
+    }
+
+    return switch (response.statusCode()) {
+      case 200 -> true;
+      case 404 -> false;
+      default -> throw new ProcessFailureException("Unable to check if [" + url + "] exists. The response was HTTP status [" + response.statusCode() + "]");
+    };
+  }
+
+  /**
    * Requests a presigned PUT URL for the given object key from the publish API.
    *
    * @param group  The artifact group (the namespace carried in the URL path).

@@ -16,6 +16,7 @@ import org.lattejava.cli.domain.Project;
 import org.lattejava.dep.domain.ResolvableItem;
 import org.lattejava.dep.workflow.PublishWorkflow;
 import org.lattejava.output.Output;
+import org.lattejava.security.Algorithm;
 import org.lattejava.util.LattePaths;
 
 /**
@@ -31,6 +32,7 @@ import org.lattejava.util.LattePaths;
  */
 public class LatteProcess implements Process {
   public static final String DEFAULT_API_URL = "https://api.lattejava.org";
+  public static final String DEFAULT_REPOSITORY_URL = "https://repository.lattejava.org";
 
   private static final HttpClient httpClient = HttpClient.newBuilder()
                                                          .connectTimeout(Duration.ofSeconds(10))
@@ -45,6 +47,8 @@ public class LatteProcess implements Process {
 
   private final Path configFile;
 
+  private final String repositoryURL;
+
   /**
    * Creates a new LatteProcess using the default global configuration file and HTTP client.
    *
@@ -52,12 +56,18 @@ public class LatteProcess implements Process {
    * @param apiURL The base URL of the publish API.
    */
   public LatteProcess(Output output, String apiURL) {
-    this(output, apiURL, LattePaths.get().configDir().resolve("config.properties"), new PublishAPIClient(apiURL, httpClient));
+    this(output, apiURL, apiURL.equals(DEFAULT_API_URL) ? DEFAULT_REPOSITORY_URL : null, LattePaths.get().configDir().resolve("config.properties"),
+        new PublishAPIClient(apiURL, httpClient));
   }
 
-  LatteProcess(Output output, String apiURL, Path configFile, PublishAPIClient client) {
+  /**
+   * @param repositoryURL The URL that published files are downloaded from, or null if it isn't known. Without it, files
+   *                      that are already published are uploaded again.
+   */
+  LatteProcess(Output output, String apiURL, String repositoryURL, Path configFile, PublishAPIClient client) {
     this.output = output;
     this.apiURL = apiURL;
+    this.repositoryURL = repositoryURL;
     this.configFile = configFile;
     this.client = client;
   }
@@ -87,6 +97,14 @@ public class LatteProcess implements Process {
       body = Files.readAllBytes(fetchResult.file());
     } catch (IOException e) {
       throw new ProcessFailureException(item, e);
+    }
+
+    // A resumed release has rebuilt its files, so a checksum must be skipped or uploaded along with the file it is for
+    String checksumExtension = Algorithm.SHA256.extension;
+    String fileKey = key.endsWith(checksumExtension) ? key.substring(0, key.length() - checksumExtension.length()) : key;
+    if (repositoryURL != null && client.isPublished(repositoryURL + "/" + fileKey)) {
+      output.infoln("Skipping [%s] because it is already in the Latte repository", item);
+      return null;
     }
 
     PublishAPIClient.PresignResponse response = client.requestPresignedURL(item.group, key, tokens);
