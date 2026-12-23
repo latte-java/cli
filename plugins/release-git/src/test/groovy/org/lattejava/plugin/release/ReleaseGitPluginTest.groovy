@@ -190,6 +190,7 @@ class ReleaseGitPluginTest {
 
     // The second repository rejects the release
     ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    plugin.cliVersion = "0.6.4"
     expectThrows(ProcessFailureException.class, { plugin.release() })
     assertTagsExist()
     assertStatus(true)
@@ -208,10 +209,26 @@ class ReleaseGitPluginTest {
     setupPublications(project, mainPub, mainPubSource, testPub, testPubSource)
     assertEquals("git tag -a 1.0.0 -m Release".execute([], gitDir.toFile()).waitFor(), 0)
 
-    new ReleaseGitPlugin(project, new RuntimeConfiguration(), output).release()
+    ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    plugin.cliVersion = "0.6.4"
+    plugin.release()
 
     assertTagsExist()
     assertStatus(true)
+  }
+
+  @Test
+  void releaseResumeNeedsNewerLatte() throws Exception {
+    // Use case: A version of Latte that would upload published files again can't resume a release.
+    project.dependencies = null
+    setupPublications(project, mainPub, mainPubSource, testPub, testPubSource)
+    assertEquals("git tag -a 1.0.0 -m Release".execute([], gitDir.toFile()).waitFor(), 0)
+
+    ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
+    plugin.cliVersion = "0.6.3"
+    def e = expectThrows(RuntimeFailureException.class, { plugin.release() })
+    assertEquals(e.message, "The tag [1.0.0] is already on this commit, but resuming a release requires Latte [0.6.4] or later and this is [0.6.3]. Upgrade Latte and run the release again.")
+    assertStatus(false)
   }
 
   @Test
@@ -225,7 +242,7 @@ class ReleaseGitPluginTest {
 
     ReleaseGitPlugin plugin = new ReleaseGitPlugin(project, new RuntimeConfiguration(), output)
     def e = expectThrows(RuntimeFailureException.class, { plugin.release() })
-    assertEquals(e.message, "The tag [1.0.0] already exists on a different commit. Update the version of the project, or check out the tagged commit on a branch to finish that release.")
+    assertEquals(e.message, "The tag [1.0.0] already exists on a different commit. Update the version of the project, or to finish that release, check out the tagged commit on a new branch and push the branch.")
     assertStatus(false)
   }
 
